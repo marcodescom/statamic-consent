@@ -234,18 +234,25 @@ For sites with an app, user accounts, uploaded documents or AI processing, `{{ c
 | --- | --- | --- |
 | `controller` | Controller with address and contact, data protection officer (or the note that none is appointed) | `controller.name`, `controller.address` |
 | `hosting` | Hosting provider as processor, server location, Art. 28 | `hosting` (preset `hetzner` or name) |
+| `server_management` | Server administration service with admin access (preset `forge`: Laravel Forge, DPA, EU-US Data Privacy Framework) | `server_management` (preset or `name`) |
+| `website_logs` | Server log files of website visits, Art. 6 (1) (f), retention | - (`website_logs.retention_days` optional; `redirects_and_errors_only: true` when the site's server block has `access_log off` and only redirects and errors are logged) |
+| `cookies` | What the site really stores in the browser: the Laravel cookies `XSRF-TOKEN` and the session cookie (name and lifetime from `config/session.php`), the consent choice in localStorage only when the banner is in use, Google Analytics only with a valid measurement id (Google signals and ad personalisation as configured, retention 14 months) | something to describe: `cookies.session_cookies` (default `true`) or an active banner. `cookies.static_cache: true` says that pages come from the full static cache and the cookies appear only on pages rendered by PHP |
+| `contact` | Contact by e-mail (and phone with `contact.phone`), Art. 6 (1) (b)/(f), mailbox provider (preset `microsoft365`), deletion and retention periods; with `documents` enabled the advice to send documents through the app | `contact.email` or `controller.email` |
 | `account` | Registration (name, e-mail, password hash), e-mail verification, login tokens and their lifetime, Art. 6 (1) (b), deletion in the app, server logs | - |
 | `documents` | Cases, uploaded documents and questions, data of third parties, deletion, no training, optional DPA for business users | - |
 | `ai` | AI provider as processor, third-country transfer basis, provider retention, no training, optional web search, Art. 22 | `ai.provider` (preset `anthropic`) or `ai.name` |
 | `mail` | Transactional e-mails, provider named when set (preset `microsoft365`), otherwise unnamed | - |
 | `app_store` | Apple as independent controller for downloads, optional TestFlight | - |
+| `recipients` | Overview built from the enabled sections: hosting, server management, AI provider, mail provider and mailbox, Google when statistics are in use, Apple as independent controller | at least one of them |
 | `rights` | Art. 15-21, 7 (3), 77 with the supervisory authority when set (preset `baylda`) | - |
+
+The `cookies` section replaces the "Cookies und vergleichbare Technologien" and "Google Analytics" parts of the publishable template below; external media (YouTube, Vimeo, Google Maps) are not part of the tag yet, sites with the media category keep that part from the template. `contact.phone`: `true` takes the controller's phone, a string sets another number.
 
 Required values missing: the section is skipped. Optional values missing: the sentence is left out. Nothing renders a placeholder. Presets live in `Support\PrivacyPolicy` with the date and sources of the check; update them there when a provider changes its terms. Example:
 
 ```php
 'privacy' => [
-    'sections' => ['controller', 'hosting', 'account', 'documents', 'ai', 'mail', 'app_store', 'rights'],
+    'sections' => ['controller', 'hosting', 'server_management', 'website_logs', 'cookies', 'contact', 'account', 'documents', 'ai', 'mail', 'app_store', 'recipients', 'rights'],
     'controller' => [
         'name' => 'MARCODES GmbH',
         'address' => "Lena-Christ-Str. 2\n82031 Grünwald\nDeutschland",
@@ -256,6 +263,10 @@ Required values missing: the section is skipped. Optional values missing: the se
     'data_protection_officer' => null,
     'supervisory_authority' => 'baylda',
     'hosting' => 'hetzner',
+    'server_management' => 'forge',
+    'website_logs' => ['retention_days' => 15, 'redirects_and_errors_only' => true],
+    'cookies' => ['session_cookies' => true, 'static_cache' => true],
+    'contact' => ['email' => 'hi@example.com', 'phone' => true, 'mailbox' => 'microsoft365'],
     'account' => ['app_name' => 'Mein gutes Recht', 'token_lifetime_days' => 90],
     'documents' => ['processing_agreement' => true, 'soft_delete' => true],
     'ai' => ['provider' => 'anthropic', 'web_search' => true],
@@ -275,6 +286,10 @@ vendor/bin/phpunit # Orchestra Testbench + Statamic AddonTestCase
 ```
 
 ## Changelog
+
+### 1.2.1
+
+- New optional privacy policy sections: `server_management` (preset `forge`), `website_logs` (server log files of website visits), `cookies` (session and XSRF cookies, the consent choice only when the banner is in use, Google Analytics only with a measurement id), `contact` (contact by e-mail and phone, mailbox provider) and `recipients` (overview built from the enabled sections). All off until listed in `privacy.sections`; existing output is unchanged.
 
 ### 1.2.0
 

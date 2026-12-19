@@ -74,7 +74,7 @@ class PrivacyTest extends TestCase
     public function an_empty_or_unknown_section_list_renders_nothing(): void
     {
         $this->assertSame('', trim($this->render([])));
-        $this->assertSame('', trim($this->render(['sections' => ['cookies', 'nonsense', 5]])));
+        $this->assertSame('', trim($this->render(['sections' => ['imprint', 'nonsense', 5]])));
     }
 
     #[Test]
@@ -88,6 +88,186 @@ class PrivacyTest extends TestCase
 
         // Order follows the config.
         $this->assertLessThan(strpos($html, '<h2>Ihre Rechte</h2>'), strpos($html, '<h2>Verantwortlicher</h2>'));
+    }
+
+    /** The site of the app with the website sections added in 1.2.1. */
+    private function websiteConfig(): array
+    {
+        $config = $this->fullConfig();
+        $config['sections'] = ['controller', 'hosting', 'server_management', 'website_logs', 'cookies', 'contact', 'account', 'documents', 'ai', 'mail', 'app_store', 'recipients', 'rights'];
+        $config['website_logs'] = ['retention_days' => 15];
+        $config['server_management'] = 'forge';
+        $config['contact'] = ['email' => 'hi@meingutesrechtapp.de', 'phone' => true, 'mailbox' => 'microsoft365'];
+
+        return $config;
+    }
+
+    #[Test]
+    public function the_new_sections_are_off_by_default_and_follow_the_config_order(): void
+    {
+        $html = $this->render($this->fullConfig());
+        foreach (['Besuch der Website', 'Cookies und vergleichbare Technologien', 'Kontakt per E-Mail', 'Empfänger Ihrer Daten'] as $heading) {
+            $this->assertStringNotContainsString($heading, $html);
+        }
+
+        $html = $this->render($this->websiteConfig());
+        $positions = array_map(fn ($heading) => strpos($html, '<h2>'.$heading), ['Verantwortlicher', 'Hosting', 'Besuch der Website', 'Cookies und vergleichbare Technologien', 'Kontakt per E-Mail oder Telefon', 'Nutzerkonto', 'Empfänger Ihrer Daten', 'Ihre Rechte']);
+        $this->assertNotContains(false, $positions);
+        $sorted = $positions;
+        sort($sorted);
+        $this->assertSame($sorted, $positions);
+    }
+
+    #[Test]
+    public function the_website_logs_section_lists_the_data_and_the_retention(): void
+    {
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="website_logs" }}'));
+
+        $this->assertStringContainsString('IP-Adresse des anfragenden Geräts', $text);
+        $this->assertStringContainsString('(User-Agent)', $text);
+        $this->assertStringContainsString('Art. 6 Abs. 1 lit. f DSGVO', $text);
+        $this->assertStringContainsString('spätestens nach 15 Tagen automatisch gelöscht', $text);
+
+        $this->assertStringContainsString('Der Webserver kann sie automatisch', $text);
+
+        $config = $this->websiteConfig();
+        $config['website_logs']['redirects_and_errors_only'] = true;
+        $text = $this->text($this->render($config, '{{ consent:privacy sections="website_logs" }}'));
+        $this->assertStringContainsString('Unser Webserver speichert sie nur bei Weiterleitungen, zum Beispiel von http auf https oder auf die Adresse mit www, und bei technischen Fehlern in Protokolldateien (Server-Logfiles):', $text);
+
+        $text = $this->text($this->render(['sections' => ['website_logs']]));
+        $this->assertStringContainsString('sobald sie für diese Zwecke nicht mehr benötigt werden', $text);
+        $this->assertStringNotContainsString('Tagen', $text);
+    }
+
+    #[Test]
+    public function the_cookies_section_without_a_measurement_id_names_only_the_session_cookies(): void
+    {
+        config(['session.cookie' => 'mein-gutes-recht-session', 'session.lifetime' => 120]);
+        $html = $this->render($this->websiteConfig(), '{{ consent:privacy sections="cookies" }}');
+        $text = $this->text($html);
+
+        $this->assertStringContainsString('„XSRF-TOKEN“', $text);
+        $this->assertStringContainsString('„mein-gutes-recht-session“ (Sitzungs-Cookie): ordnet', $text);
+        $this->assertStringContainsString('nach zwei Stunden ohne Aktivität ungültig', $text);
+        $this->assertStringContainsString('Das Speichern dieser Cookies ist nach § 25 Abs. 2 Nr. 2 TDDDG ohne Einwilligung zulässig, weil sie', $text);
+        $this->assertStringContainsString('Die Website lässt sich dann weiter lesen.', $text);
+        // No banner without a measurement id: nothing about a stored choice, Google or a settings link.
+        $this->assertStringContainsString('Beim Aufruf dieser Website kann unser Server technisch notwendige Cookies setzen:', $text);
+        foreach (['localStorage', 'Ihre Auswahl', 'Cookie-Hinweis', 'Google', '_ga', 'Cookie-Einstellungen', 'Statistik'] as $absent) {
+            $this->assertStringNotContainsString($absent, $text);
+        }
+        $this->assertStringNotContainsString('[', $text);
+
+        $config = $this->websiteConfig();
+        $config['cookies'] = ['static_cache' => true];
+        $text = $this->text($this->render($config, '{{ consent:privacy sections="cookies" }}'));
+        $this->assertStringContainsString('Nur bei Seiten, die ausnahmsweise nicht aus dem Zwischenspeicher kommen, etwa einer Fehlerseite, setzt der Server technisch notwendige Cookies:', $text);
+
+        config(['session.lifetime' => 90]);
+        $this->assertStringContainsString('nach 90 Minuten ohne Aktivität', $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="cookies" }}')));
+
+        // Session cookies switched off and no banner: nothing to say, the section is skipped.
+        $config = $this->websiteConfig();
+        $config['cookies'] = ['session_cookies' => false];
+        $this->assertStringNotContainsString('Cookies und vergleichbare Technologien', $this->render($config));
+    }
+
+    #[Test]
+    public function the_cookies_section_with_a_measurement_id_describes_the_choice_and_google_analytics(): void
+    {
+        config(['statamic.consent.google_analytics_id' => 'G-TEST000000', 'statamic.consent.storage_key' => 'marcodes_consent']);
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="cookies" }}'));
+
+        $this->assertStringContainsString('unter dem Namen „marcodes_consent“', $text);
+        $this->assertStringContainsString('Nach zwölf Monaten oder wenn sich der Hinweis ändert', $text);
+        $this->assertStringContainsString('Das Speichern dieser Cookies und Ihrer Auswahl ist', $text);
+        $this->assertStringContainsString('„Alle akzeptieren“', $text);
+        $this->assertStringContainsString('Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland', $text);
+        $this->assertStringContainsString('Wir haben die Google-Signale aktiviert.', $text);
+        $this->assertStringContainsString('Remarketing und personalisierte Anzeigen sind ausgeschaltet', $text);
+        $this->assertStringContainsString('nach 14 Monaten automatisch gelöscht', $text);
+        $this->assertStringContainsString('§ 25 Abs. 1 TDDDG', $text);
+        $this->assertStringContainsString('„Cookie-Einstellungen“ und wählen Sie „Alle ablehnen“', $text);
+        $this->assertStringContainsString('„_ga“ und „_ga_“ gefolgt von einer Kennung unserer Website', $text);
+        $this->assertStringContainsString('Ihre Einwilligung ist freiwillig.', $text);
+        $this->assertStringContainsString('Vergleichbar damit ist der lokale Speicher Ihres Browsers (localStorage).', $text);
+        $this->assertStringContainsString('Für die Verknüpfung mit Ihrem Google-Konto ist Google selbst verantwortlich', $text);
+
+        config(['statamic.consent.google_analytics.google_signals' => false]);
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="cookies" }}'));
+        $this->assertStringContainsString('Die Google-Signale sind ausgeschaltet.', $text);
+        $this->assertStringNotContainsString('Mein Werbecenter', $text);
+
+        // Banner without session cookies: only the stored choice.
+        $config = $this->websiteConfig();
+        $config['cookies'] = ['session_cookies' => false];
+        $text = $this->text($this->render($config, '{{ consent:privacy sections="cookies" }}'));
+        $this->assertStringNotContainsString('XSRF-TOKEN', $text);
+        $this->assertStringContainsString('Das Speichern Ihrer Auswahl ist nach § 25 Abs. 2 Nr. 2 TDDDG ohne Einwilligung zulässig, weil es', $text);
+    }
+
+    #[Test]
+    public function the_contact_section_names_the_address_the_mailbox_and_the_deletion(): void
+    {
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="contact" }}'));
+
+        $this->assertStringContainsString('Kontakt per E-Mail oder Telefon', $text);
+        $this->assertStringContainsString('per E-Mail an hi@meingutesrechtapp.de schreiben oder unter +49 89 244 19 0 19 anrufen', $text);
+        $this->assertStringContainsString('Art. 6 Abs. 1 lit. b DSGVO', $text);
+        $this->assertStringContainsString('Art. 6 Abs. 1 lit. f DSGVO', $text);
+        $this->assertStringContainsString('Für unser E-Mail-Postfach nutzen wir ebenfalls die Microsoft Ireland Operations Limited (siehe „E-Mail-Versand“).', $text);
+        $this->assertStringContainsString('§ 257 HGB', $text);
+        $this->assertStringContainsString('Senden Sie uns Dokumente zu Ihrem Fall daher bitte über die App', $text);
+
+        // Without the mail section the mailbox provider is described in full.
+        $text = $this->text($this->render(['sections' => ['contact'], 'controller' => ['name' => 'M', 'address' => 'A', 'email' => 'hi@example.com'], 'contact' => ['mailbox' => 'microsoft365']]));
+        $this->assertStringContainsString('Kontakt per E-Mail Wenn Sie uns per E-Mail an hi@example.com schreiben, verarbeiten', $text);
+        $this->assertStringContainsString('One Microsoft Place', $text);
+        $this->assertStringContainsString('EU-US Data Privacy Framework', $text);
+        $this->assertStringNotContainsString('Telefon', $text);
+        $this->assertStringNotContainsString('Dokumente', $text, 'no app with documents');
+
+        // No address to write to: skipped.
+        $this->assertStringNotContainsString('Kontakt', $this->render(['sections' => ['contact']]));
+    }
+
+    #[Test]
+    public function the_server_management_section_names_forge_and_the_transfer_basis(): void
+    {
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="server_management" }}'));
+
+        $this->assertStringContainsString('nutzen wir den Dienst Laravel Forge der Laravel Holdings Inc., USA.', $text);
+        $this->assertStringContainsString('Art. 28 DSGVO', $text);
+        $this->assertStringContainsString('EU-US Data Privacy Framework (Art. 45 DSGVO)', $text);
+        $this->assertStringContainsString('Art. 6 Abs. 1 lit. f DSGVO', $text);
+
+        $text = $this->text($this->render(['sections' => ['server_management'], 'server_management' => ['name' => 'Beispiel GmbH']]));
+        $this->assertStringContainsString('nutzen wir einen Dienst der Beispiel GmbH. Der Dienst', $text);
+        $this->assertStringNotContainsString('Data Privacy Framework', $text);
+
+        $this->assertStringNotContainsString('Verwaltung des Servers', $this->render(['sections' => ['server_management']]));
+    }
+
+    #[Test]
+    public function the_recipients_section_is_built_from_the_enabled_sections(): void
+    {
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="recipients" }}'));
+
+        $this->assertStringContainsString('in unserem Auftrag tätig sind: die Hetzner Online GmbH für das Hosting, die Laravel Holdings Inc. für die Verwaltung unseres Servers, die Anthropic Ireland, Limited für die KI-Verarbeitung und die Microsoft Ireland Operations Limited für den E-Mail-Versand und unser E-Mail-Postfach.', $text);
+        $this->assertStringContainsString('Für den Download der App über den App Store ist Apple selbst verantwortlich', $text);
+        $this->assertStringNotContainsString('Google', $text);
+
+        config(['statamic.consent.google_analytics_id' => 'G-TEST000000']);
+        $text = $this->text($this->render($this->websiteConfig(), '{{ consent:privacy sections="recipients" }}'));
+        $this->assertStringContainsString('Wenn Sie eingewilligt haben, ist außerdem die Google Ireland Limited für die Statistik als Auftragsverarbeiter Empfänger.', $text);
+
+        $text = $this->text($this->render(['sections' => ['hosting', 'recipients'], 'hosting' => 'hetzner']));
+        $this->assertStringContainsString('tätig sind: die Hetzner Online GmbH für das Hosting.', $text);
+        $this->assertStringNotContainsString('Apple', $text);
+
+        // Nobody to name: skipped.
+        $this->assertStringNotContainsString('Empfänger', $this->render(['sections' => ['recipients', 'rights']]));
     }
 
     #[Test]
@@ -329,20 +509,27 @@ class PrivacyTest extends TestCase
     {
         return [
             'full' => [null],
+            'website' => ['website'],
+            'website with analytics' => ['analytics'],
             'minimal' => [['sections' => PrivacyPolicy::SECTIONS, 'controller' => ['name' => 'M', 'address' => 'A'], 'hosting' => ['name' => 'H'], 'ai' => ['name' => 'K']]],
         ];
     }
 
     #[Test]
     #[DataProvider('outputs')]
-    public function the_output_has_no_placeholders_draft_notes_or_banned_words(?array $config): void
+    public function the_output_has_no_placeholders_draft_notes_or_banned_words(array|string|null $config): void
     {
-        $html = $this->render($config ?? $this->fullConfig());
+        if ($config === 'analytics') {
+            config(['statamic.consent.google_analytics_id' => 'G-TEST000000']);
+        }
+        $html = $this->render(is_string($config) ? $this->websiteConfig() : ($config ?? $this->fullConfig()));
         $text = $this->text($html);
 
         $this->assertNotSame('', $text);
         $this->assertStringNotContainsString('[', $text);
         $this->assertStringNotContainsString('{{', $html);
+        $this->assertStringNotContainsString('@if', $html);
+        $this->assertStringNotContainsString('keine Cookies', $text);
         $this->assertStringNotContainsString('<!--', $html);
         $this->assertDoesNotMatchRegularExpression('/VORLAGE|Platzhalter|prüfen und ergänzen|TODO/iu', $text);
         $this->assertDoesNotMatchRegularExpression('/[\x{2013}\x{2014}]/u', $text, 'no long dashes');

@@ -12,7 +12,7 @@ namespace Marcodes\Consent\Support;
  */
 class PrivacyPolicy
 {
-    public const SECTIONS = ['controller', 'hosting', 'account', 'documents', 'ai', 'mail', 'app_store', 'rights'];
+    public const SECTIONS = ['controller', 'hosting', 'server_management', 'website_logs', 'cookies', 'contact', 'account', 'documents', 'ai', 'mail', 'app_store', 'recipients', 'rights'];
 
     /** Languages with section texts (resources/views/privacy/<lang>/). */
     public const LANGUAGES = ['de'];
@@ -78,6 +78,20 @@ class PrivacyPolicy
         ],
     ];
 
+    /*
+     * Laravel Forge, as in the reviewed privacy text of MARCODES GmbH
+     * (01.11.2026): Laravel Holdings Inc., USA, Data Processing Addendum under
+     * Art. 28 DSGVO, certified under the EU-US Data Privacy Framework.
+     */
+    public const SERVER_MANAGEMENT_PRESETS = [
+        'forge' => [
+            'name' => 'Laravel Holdings Inc.',
+            'service' => 'Laravel Forge',
+            'country' => 'USA',
+            'dpf_certified' => true,
+        ],
+    ];
+
     public const SUPERVISORY_AUTHORITY_PRESETS = [
         'baylda' => [
             'name' => 'Bayerisches Landesamt für Datenschutzaufsicht (BayLDA)',
@@ -86,13 +100,30 @@ class PrivacyPolicy
         ],
     ];
 
-    public function __construct(private array $config = [])
+    /*
+     * Google Analytics 4 as described by the cookies section, the same facts as
+     * the reviewed privacy text of 02.11.2026 (Baustein Cookies und Google
+     * Analytics): Google Ireland as processor (Google Ads Data Processing
+     * Terms), Google LLC on the EU-US Data Privacy Framework list, cookies
+     * "_ga" and "_ga_<id>" up to two years, data retention set to 14 months.
+     */
+    public const GOOGLE_ANALYTICS = [
+        'name' => 'Google Ireland Limited',
+        'address' => 'Gordon House, Barrow Street, Dublin 4, Irland',
+        'retention_months' => 14,
+        'privacy_url' => 'https://policies.google.com/privacy',
+    ];
+
+    private Settings $settings;
+
+    public function __construct(private array $config = [], ?Settings $settings = null)
     {
+        $this->settings = $settings ?? new Settings([]);
     }
 
     public static function fromConfig(): self
     {
-        return new self((array) config('statamic.consent.privacy', []));
+        return new self((array) config('statamic.consent.privacy', []), Settings::fromConfig());
     }
 
     /**
@@ -121,6 +152,10 @@ class PrivacyPolicy
             'controller' => $this->controller() !== null,
             'hosting' => $this->hosting() !== null,
             'ai' => $this->ai() !== null,
+            'cookies' => $this->cookies() !== null,
+            'server_management' => $this->serverManagement() !== null,
+            'contact' => $this->contact() !== null,
+            'recipients' => $this->recipients() !== [] || $this->enabled('app_store'),
             default => in_array($section, self::SECTIONS, true),
         };
     }
@@ -142,6 +177,11 @@ class PrivacyPolicy
             'ai' => ['ai' => $this->ai()],
             'mail' => ['mail' => $this->mail()],
             'app_store' => ['appStore' => $this->appStore()],
+            'website_logs' => ['logs' => $this->websiteLogs()],
+            'server_management' => ['management' => $this->serverManagement()],
+            'cookies' => ['cookies' => $this->cookies()],
+            'contact' => ['contact' => $this->contact(), 'documents' => $this->enabled('documents')],
+            'recipients' => ['recipients' => $this->recipients(), 'appStore' => $this->enabled('app_store')],
             default => [],
         };
     }
@@ -309,6 +349,201 @@ class PrivacyPolicy
             'app_name' => $this->string($config['app_name'] ?? null) ?? $this->account()['app_name'],
             'testflight' => (bool) ($config['testflight'] ?? false),
         ];
+    }
+
+    /** @return array{retention_days: ?int, redirects_and_errors_only: bool} */
+    public function websiteLogs(): array
+    {
+        $config = (array) ($this->config['website_logs'] ?? []);
+
+        return [
+            'retention_days' => $this->days($config['retention_days'] ?? null),
+            // The site's own server block has access_log off: only redirects and errors are logged.
+            'redirects_and_errors_only' => (bool) ($config['redirects_and_errors_only'] ?? false),
+        ];
+    }
+
+    /** @return array{name: string, service: ?string, country: ?string, dpf_certified: bool, standard_contractual_clauses: bool}|null */
+    public function serverManagement(): ?array
+    {
+        $config = $this->preset($this->config['server_management'] ?? null, self::SERVER_MANAGEMENT_PRESETS);
+        $name = $this->string($config['name'] ?? null);
+
+        if ($name === null) {
+            return null;
+        }
+
+        return [
+            'name' => $name,
+            'service' => $this->string($config['service'] ?? null),
+            'country' => $this->string($config['country'] ?? null),
+            'dpf_certified' => (bool) ($config['dpf_certified'] ?? false),
+            'standard_contractual_clauses' => (bool) ($config['standard_contractual_clauses'] ?? false),
+        ];
+    }
+
+    /**
+     * What this site really stores in the browser: the framework's session and
+     * XSRF cookies (unless switched off), the consent choice in localStorage
+     * when the banner is in use, and Google Analytics when statistics are in use.
+     * Null when there is nothing to describe.
+     *
+     * @return array{session_cookies: bool, session_cookie: ?string, session_lifetime: ?string,
+     *     banner: bool, storage_key: string, max_age: string, statistics: bool, media: bool,
+     *     google_signals: bool, ad_personalization: bool, enhanced_measurement: bool,
+     *     google: array<string, mixed>}|null
+     */
+    public function cookies(): ?array
+    {
+        $config = (array) ($this->config['cookies'] ?? []);
+        $sessionCookies = (bool) ($config['session_cookies'] ?? true);
+        $banner = $this->settings->active();
+
+        if (! $sessionCookies && ! $banner) {
+            return null;
+        }
+
+        $name = $this->string(config('session.cookie'));
+
+        return [
+            'session_cookies' => $sessionCookies,
+            'static_cache' => (bool) ($config['static_cache'] ?? false),
+            'session_cookie' => $name !== null && preg_match('/^[A-Za-z0-9_.-]+$/', $name) ? $name : null,
+            'session_lifetime' => $this->duration((int) config('session.lifetime', 120)),
+            'banner' => $banner,
+            'storage_key' => $this->settings->storageKey(),
+            'max_age' => $this->settings->maxAgeDays() === 365 ? 'zwölf Monaten' : $this->settings->maxAgeDays().' Tagen',
+            'statistics' => $this->settings->statisticsInUse(),
+            'media' => $this->settings->mediaInUse(),
+            'google_signals' => $this->settings->googleSignals(),
+            'ad_personalization' => $this->settings->adPersonalizationSignals(),
+            'enhanced_measurement' => (bool) ($config['enhanced_measurement'] ?? true),
+            'google' => self::GOOGLE_ANALYTICS,
+        ];
+    }
+
+    /**
+     * Contact by e-mail (and phone). Needs an address to write to: contact.email
+     * or the controller's e-mail.
+     *
+     * @return array{email: string, phone: ?string, mailbox: ?array, mailbox_described: bool}|null
+     */
+    public function contact(): ?array
+    {
+        $config = (array) ($this->config['contact'] ?? []);
+        $email = $this->email($config['email'] ?? null) ?? ($this->controller()['email'] ?? null);
+
+        if ($email === null) {
+            return null;
+        }
+
+        $phone = ($config['phone'] ?? false) === true ? ($this->controller()['phone'] ?? null) : $this->string($config['phone'] ?? null);
+        $mailbox = $this->provider($config['mailbox'] ?? null, self::MAIL_PRESETS);
+        $mail = $this->enabled('mail') ? $this->mail() : null;
+
+        return [
+            'email' => $email,
+            'phone' => $phone,
+            'mailbox' => $mailbox,
+            // The mail section already names this provider with its transfer details.
+            'mailbox_described' => $mailbox !== null && $mail !== null && $mail['name'] === $mailbox['name'],
+        ];
+    }
+
+    /**
+     * Processors named in the enabled sections, each with its purpose, plus
+     * Google when statistics are in use. Apple is mentioned separately in the
+     * view (independent controller, not a processor).
+     *
+     * @return list<array{name: string, purpose: string, consent: bool}>
+     */
+    public function recipients(): array
+    {
+        $list = [];
+        $add = function (?string $name, string $purpose, bool $consent = false) use (&$list) {
+            if ($name === null) {
+                return;
+            }
+            foreach ($list as $i => $entry) {
+                if ($entry['name'] === $name && $entry['consent'] === $consent) {
+                    $list[$i]['purpose'] = $entry['purpose'] === $purpose ? $purpose : $entry['purpose'].' und '.$purpose;
+
+                    return;
+                }
+            }
+            $list[] = ['name' => $name, 'purpose' => $purpose, 'consent' => $consent];
+        };
+
+        if ($this->enabled('hosting')) {
+            $add($this->hosting()['name'], 'das Hosting');
+        }
+        if ($this->enabled('server_management')) {
+            $add($this->serverManagement()['name'], 'die Verwaltung unseres Servers');
+        }
+        if ($this->enabled('ai')) {
+            $add($this->ai()['name'], 'die KI-Verarbeitung');
+        }
+        if ($this->enabled('mail')) {
+            $add($this->mail()['name'], 'den E-Mail-Versand');
+        }
+        if ($this->enabled('contact')) {
+            $add($this->contact()['mailbox']['name'] ?? null, 'unser E-Mail-Postfach');
+        }
+        if ($this->enabled('cookies') && $this->cookies()['statistics']) {
+            $add(self::GOOGLE_ANALYTICS['name'], 'die Statistik', true);
+        }
+
+        return $list;
+    }
+
+    /** True when a section is listed in the config and has what it needs (recipients excluded to avoid recursion). */
+    private function enabled(string $section): bool
+    {
+        if (! in_array($section, (array) ($this->config['sections'] ?? []), true)) {
+            return false;
+        }
+
+        return $section === 'recipients' || $this->renderable($section);
+    }
+
+    /** Provider facts from a preset key or an array; null without a name. */
+    private function provider(mixed $value, array $presets): ?array
+    {
+        $config = $this->preset($value, $presets);
+        $name = $this->string($config['name'] ?? null);
+
+        if ($name === null) {
+            return null;
+        }
+
+        return [
+            'name' => $name,
+            'address' => $this->string($config['address'] ?? null),
+            'parent_name' => $this->string($config['parent_name'] ?? null),
+            'parent_address' => $this->string($config['parent_address'] ?? null),
+            'third_country' => $this->string($config['third_country'] ?? null),
+            'transfer_possible' => (bool) ($config['transfer_possible'] ?? false),
+            'dpf_certified' => (bool) ($config['dpf_certified'] ?? false),
+            'standard_contractual_clauses' => (bool) ($config['standard_contractual_clauses'] ?? false),
+        ];
+    }
+
+    /** "zwei Stunden", "90 Minuten", "einer Stunde": for "nach ... ohne Aktivität". */
+    private function duration(int $minutes): ?string
+    {
+        if ($minutes <= 0) {
+            return null;
+        }
+
+        $words = [1 => 'einer', 2 => 'zwei', 3 => 'drei', 4 => 'vier', 5 => 'fünf', 6 => 'sechs', 7 => 'sieben', 8 => 'acht', 9 => 'neun', 10 => 'zehn', 11 => 'elf', 12 => 'zwölf'];
+
+        if ($minutes % 60 === 0) {
+            $hours = intdiv($minutes, 60);
+
+            return ($words[$hours] ?? (string) $hours).' '.($hours === 1 ? 'Stunde' : 'Stunden');
+        }
+
+        return $minutes.' Minuten';
     }
 
     private function preset(mixed $value, array $presets): array
