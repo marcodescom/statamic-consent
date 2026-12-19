@@ -1,0 +1,10 @@
+{{-- Distribution through Apple's App Store and TestFlight. Apple acts as an independent controller. --}}
+@php
+    $app = $appStore['app_name'] ? 'Die App '.e($appStore['app_name']) : 'Unsere App';
+@endphp
+<h{{ $h }}>Download über den App Store</h{{ $h }}>
+<p>{!! $app !!} erhalten Sie über den App Store von Apple. Für den Download, die Verwaltung Ihres Apple Accounts und gegebenenfalls Käufe ist Apple selbst verantwortlich, im Europäischen Wirtschaftsraum die Apple Distribution International Limited, Irland. Apple verarbeitet dabei Daten zu Ihrem Apple Account, Ihrem Gerät und Ihren Downloads in eigener Verantwortung, und wir haben darauf keinen Einfluss. Von Apple erhalten wir zusammengefasste Statistiken, zum Beispiel Downloadzahlen, und Absturzberichte, wenn Sie auf Ihrem Gerät zugestimmt haben, diese mit App-Entwicklern zu teilen. Die Absturzberichte werten wir aus, um Fehler zu beheben (Art. 6 Abs. 1 lit. f DSGVO). Unser berechtigtes Interesse liegt in einer fehlerfreien App. Einzelheiten finden Sie in der Datenschutzerklärung von Apple: <a href="https://www.apple.com/de/legal/privacy/">apple.com/de/legal/privacy</a></p>
+@if ($appStore['testflight'])
+<h{{ $h + 1 }}>Testversionen über TestFlight</h{{ $h + 1 }}>
+<p>Testen Sie eine Vorabversion der App über Apples Dienst TestFlight, übermittelt Apple uns Angaben zu Ihrem Test: Ihren Namen und Ihre E-Mail-Adresse, wenn wir Sie per E-Mail eingeladen haben (nicht bei Teilnahme über einen öffentlichen Link), Gerätemodell und Systemversion, Absturzberichte, Nutzungsdaten wie Installations- und Sitzungsdaten sowie Feedback und Bildschirmfotos, die Sie selbst senden. Wir nutzen diese Angaben, um die App zu testen und Fehler zu beheben. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse liegt darin, eine fehlerfreie App zu veröffentlichen. Einzelheiten finden Sie bei Apple unter „TestFlight &amp; Datenschutz“: <a href="https://www.apple.com/legal/privacy/data/de/test-flight/">apple.com/legal/privacy/data/de/test-flight</a></p>
+@endif

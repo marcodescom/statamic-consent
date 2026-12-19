@@ -81,6 +81,7 @@ php artisan vendor:publish --tag=statamic-consent-config
 | `{{ consent:vimeo id="..." }}` | Vimeo gate with Do Not Track. `id` or `url`, `hash` (unlisted videos), `title`, `start`. |
 | `{{ consent:map src="..." }}` | Google Maps gate for an embed URL (`https://www.google.com/maps/embed?pb=...`). An `address` next to `src` is only shown on the placeholder. |
 | `{{ consent:map address="..." }}` | Google Maps gate for an address or query (`query` works too, but is not shown), `zoom` (1-21), `lang`. No API key needed. The address is shown under the heading. |
+| `{{ consent:privacy }}` | Optional privacy policy sections from `privacy.sections`, see [Privacy policy sections](#privacy-policy-sections). Params: `sections="controller|rights"` (subset and order), `heading="2"` (level of the section headings, sub-headings one below). |
 | `{{ consent:gate service="..." }}...{{ /consent:gate }}` | Wraps any embed markup. The content is rendered into a `<template>` and only inserted after consent; scripts inside run then. `service`: `youtube`, `vimeo`, `google_maps` or your own handle with `provider="Name"`; `kind="video"` or `kind="map"` picks icon and heading for your own handle (default: "Inhalt von Name"). |
 
 The placeholder shows an icon (play button for videos, pin for maps), a heading ("Video von YouTube", with the `title` above it when one is passed; "Karte von Google Maps" with the address), the transfer text with the privacy link, and the buttons: "Einmal laden" filled, "Immer erlauben" as outline. With a poster the picture stays visible: the play button sits on it, the texts on a scrim at the bottom. The box keeps its ratio; when the placeholder needs more room on a narrow phone the box grows and keeps that height for the loaded embed, so nothing jumps.
@@ -225,6 +226,44 @@ php artisan vendor:publish --tag=statamic-consent-privacy
 
 They land in `resources/privacy/statamic-consent/{de,en}.md`. **They are a template, not legal advice**: adapt them to the site, replace the `[placeholders]` and have them reviewed before publishing.
 
+### Privacy policy sections
+
+For sites with an app, user accounts, uploaded documents or AI processing, `{{ consent:privacy }}` renders German sections from config, so the wording stays in the addon and every site states the same checked facts. Nothing renders until a section is listed in `privacy.sections`; sites that do not set it are unchanged. Other languages render nothing for now.
+
+| Section | Content | Needs |
+| --- | --- | --- |
+| `controller` | Controller with address and contact, data protection officer (or the note that none is appointed) | `controller.name`, `controller.address` |
+| `hosting` | Hosting provider as processor, server location, Art. 28 | `hosting` (preset `hetzner` or name) |
+| `account` | Registration (name, e-mail, password hash), e-mail verification, login tokens and their lifetime, Art. 6 (1) (b), deletion in the app, server logs | - |
+| `documents` | Cases, uploaded documents and questions, data of third parties, deletion, no training, optional DPA for business users | - |
+| `ai` | AI provider as processor, third-country transfer basis, provider retention, no training, optional web search, Art. 22 | `ai.provider` (preset `anthropic`) or `ai.name` |
+| `mail` | Transactional e-mails, provider named when set (preset `microsoft365`), otherwise unnamed | - |
+| `app_store` | Apple as independent controller for downloads, optional TestFlight | - |
+| `rights` | Art. 15-21, 7 (3), 77 with the supervisory authority when set (preset `baylda`) | - |
+
+Required values missing: the section is skipped. Optional values missing: the sentence is left out. Nothing renders a placeholder. Presets live in `Support\PrivacyPolicy` with the date and sources of the check; update them there when a provider changes its terms. Example:
+
+```php
+'privacy' => [
+    'sections' => ['controller', 'hosting', 'account', 'documents', 'ai', 'mail', 'app_store', 'rights'],
+    'controller' => [
+        'name' => 'MARCODES GmbH',
+        'address' => "Lena-Christ-Str. 2\n82031 Grünwald\nDeutschland",
+        'representative' => 'Marco Hochmuth',
+        'email' => 'hi@marcodes.com',
+        'phone' => '+49 89 244 19 0 19',
+    ],
+    'data_protection_officer' => null,
+    'supervisory_authority' => 'baylda',
+    'hosting' => 'hetzner',
+    'account' => ['app_name' => 'Mein gutes Recht', 'token_lifetime_days' => 90],
+    'documents' => ['processing_agreement' => true, 'soft_delete' => true],
+    'ai' => ['provider' => 'anthropic', 'web_search' => true],
+    'mail' => ['provider' => 'microsoft365'],
+    'app_store' => ['testflight' => true],
+],
+```
+
 ## Development
 
 ```bash
@@ -236,6 +275,11 @@ vendor/bin/phpunit # Orchestra Testbench + Statamic AddonTestCase
 ```
 
 ## Changelog
+
+### 1.2.0
+
+- New tag `{{ consent:privacy }}` with optional German privacy policy sections for apps: controller and data protection officer, hosting, user account, uploaded documents and questions, AI processing, e-mail sending, App Store and TestFlight, rights of data subjects. Every section is off until listed in `privacy.sections`; existing sites render exactly as before.
+- Presets with checked provider facts: Hetzner, Anthropic (contracting entity in the EEA, standard contractual clauses, retention, no training), Microsoft 365, BayLDA.
 
 ### 1.1.4
 

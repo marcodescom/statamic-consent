@@ -5,6 +5,7 @@ namespace Marcodes\Consent\Tags;
 use Illuminate\Support\Facades\Vite;
 use Marcodes\Consent\Support\Assets;
 use Marcodes\Consent\Support\Embeds;
+use Marcodes\Consent\Support\PrivacyPolicy;
 use Marcodes\Consent\Support\Settings;
 use Statamic\Facades\Site;
 use Statamic\Tags\Tags;
@@ -15,6 +16,7 @@ use Statamic\Tags\Tags;
  * {{ consent:settings_link }}  footer button "Cookie-Einstellungen"
  * {{ consent:youtube id="" }}, {{ consent:vimeo id="" }}, {{ consent:map src="" | query="" }}
  * {{ consent:gate service="" }} <iframe ...> {{ /consent:gate }}
+ * {{ consent:privacy }}        privacy policy sections enabled in privacy.sections
  */
 class Consent extends Tags
 {
@@ -137,6 +139,40 @@ class Consent extends Tags
         return $this->gateHtml('google_maps', $this->iframe($src, $title, [
             'referrerpolicy' => 'no-referrer-when-downgrade',
         ]));
+    }
+
+    /**
+     * Privacy policy sections enabled in config privacy.sections, as HTML.
+     * Params: sections="controller|rights" picks and orders a subset of the
+     * enabled ones, heading="2" sets the level of the section headings
+     * (sub-headings one below). Renders nothing for languages without texts.
+     */
+    public function privacy(): string
+    {
+        $lang = strtolower(substr($this->lang(), 0, 2));
+
+        if (! in_array($lang, PrivacyPolicy::LANGUAGES, true)) {
+            return '';
+        }
+
+        $policy = PrivacyPolicy::fromConfig();
+        $sections = $policy->sections();
+
+        $wanted = $this->params->get('sections');
+        if (is_string($wanted) && trim($wanted) !== '') {
+            $wanted = array_map(fn ($section) => strtolower(trim($section)), preg_split('/[|,]/', $wanted));
+            $sections = array_values(array_filter($wanted, fn ($section) => in_array($section, $sections, true)));
+            $sections = array_values(array_unique($sections));
+        }
+
+        $level = min(5, max(1, $this->params->int('heading', 2)));
+
+        $html = '';
+        foreach ($sections as $section) {
+            $html .= view("statamic-consent::privacy.{$lang}.{$section}", ['h' => $level] + $policy->data($section))->render();
+        }
+
+        return $html;
     }
 
     /**

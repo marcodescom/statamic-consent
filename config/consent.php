@@ -122,4 +122,47 @@ return [
         'url' => null,
     ],
 
+    /*
+     * Optional privacy policy sections rendered by {{ consent:privacy }}
+     * (German only). Nothing renders until a section is listed in "sections";
+     * they render in the order listed. A section whose required values are
+     * missing is skipped, missing optional values are left out of the text.
+     *
+     * sections: controller, hosting, account, documents, ai, mail, app_store, rights
+     *
+     * controller (required for "controller"): name and address (string with
+     *   line breaks or list of lines); representative, email, phone optional.
+     * data_protection_officer: null when none is appointed, else name, email, address.
+     * supervisory_authority: preset "baylda" or [name, address, url].
+     * hosting (required for "hosting"): preset "hetzner" or [name, address, location].
+     * account: app_name, name (bool, the name is asked at registration),
+     *   token_lifetime_days, log_retention_days, backup_retention_days.
+     * documents: processing_agreement (offer a DPA to business users),
+     *   soft_delete (deleted cases and documents keep their records until the
+     *   account is deleted), special_categories_basis: null, "consent"
+     *   (the app asks for explicit consent, Art. 9 Abs. 2 lit. a DSGVO) or
+     *   "legal_claims" (Art. 9 Abs. 2 lit. f DSGVO; have this confirmed legally).
+     * ai (required for "ai"): provider preset "anthropic" or name, address,
+     *   parent_name, parent_address, third_country, transfer_possible, dpf_certified,
+     *   standard_contractual_clauses, retention_days, no_training, privacy_url;
+     *   web_search (bool) on top of either.
+     * mail: provider preset "microsoft365", or name and address of the sending
+     *   provider, or empty for an unnamed mail server; parent_name,
+     *   parent_address, third_country, transfer_possible, dpf_certified,
+     *   standard_contractual_clauses.
+     * app_store: app_name (defaults to account.app_name), testflight (bool).
+     */
+    'privacy' => [
+        'sections' => [],
+        'controller' => [],
+        'data_protection_officer' => null,
+        'supervisory_authority' => null,
+        'hosting' => null,
+        'account' => [],
+        'documents' => [],
+        'ai' => [],
+        'mail' => [],
+        'app_store' => [],
+    ],
+
 ];
